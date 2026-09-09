@@ -1,0 +1,117 @@
+{
+  "scan_date": "2026-09-09T00:00:00Z",
+  "scan_path": ".",
+  "findings": [
+    {
+      "id": "HOLDEN_BP_001",
+      "status": "fixed",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "cost",
+      "severity": "MEDIUM",
+      "confidence": "high",
+      "title": "backup_config.include_volume_data is hardcoded true with no way to opt out",
+      "file": "google_gke_backup_backup_plan.main.tf",
+      "line": 19,
+      "resource": "google_gke_backup_backup_plan.main",
+      "explanation": "Volume (PersistentDisk) data is the dominant billed component of GKE Backup - backup storage is charged per GiB of volume data retained, while config-only backups are cheap by comparison. The module forces include_volume_data = true for every consumer, so a caller backing up a stateless workload, or one that already snapshots its disks through another mechanism, pays for duplicated volume backups daily (default cron 0 2 * * *) with 30-day retention and has no way to turn it off short of forking the module.",
+      "remediation": "Expose include_volume_data as a variable defaulting to true so the safe behaviour is preserved but callers can opt out.",
+      "fixable": true,
+      "fix": "variable \"include_volume_data\" {\n  type        = bool\n  description = \"Whether PersistentVolume data is included in backups. Volume data is the dominant cost of GKE Backup; set to false for stateless workloads.\"\n  default     = true\n}\n\n# in google_gke_backup_backup_plan.main.tf:\n#   include_volume_data = var.include_volume_data"
+    },
+    {
+      "id": "HOLDEN_BP_002",
+      "status": "fixed",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "maintainability",
+      "severity": "LOW",
+      "confidence": "high",
+      "title": "backup_config scope and schedule pause state are hardcoded, not parameterised",
+      "file": "google_gke_backup_backup_plan.main.tf",
+      "line": 15,
+      "resource": "google_gke_backup_backup_plan.main",
+      "explanation": "include_secrets (line 20), all_namespaces (line 21) and backup_schedule.paused (line 15) are literals. Every other attribute of the resource is driven by a variable, so these are inconsistent with the module's own conventions. The practical effect is that the module can only ever express one shape of backup: whole-cluster, secrets included, always active. The provider supports selected_namespaces and selected_applications as alternatives to all_namespaces, and paused is the normal lever for temporarily suspending a plan during a migration or incident without destroying it and losing the plan's backup history.",
+      "remediation": "Add variables for include_secrets and paused (defaults true/false to preserve current behaviour). Namespace scoping is a larger change: either add a selected_namespaces variable and make all_namespaces conditional on it being empty, or document explicitly in the README that this module is whole-cluster only.",
+      "fixable": true,
+      "fix": "variable \"include_secrets\" {\n  type        = bool\n  description = \"Whether Kubernetes Secret resources are included in backups\"\n  default     = true\n}\n\nvariable \"paused\" {\n  type        = bool\n  description = \"Whether the backup schedule is suspended. Pausing stops new backups without destroying the plan or its existing backups.\"\n  default     = false\n}"
+    },
+    {
+      "id": "HOLDEN_BP_003",
+      "status": "fixed",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "reliability",
+      "severity": "LOW",
+      "confidence": "high",
+      "title": "No guard that backup_delete_lock_days does not exceed backup_retain_days",
+      "file": "variables.tf",
+      "line": 65,
+      "resource": "google_gke_backup_backup_plan.main.retention_policy",
+      "explanation": "The GKE Backup API requires backup_retain_days to be greater than or equal to backup_delete_lock_days. The two variables are validated independently (retain 1-365 at variables.tf:71, delete lock 0-90 at variables.tf:82), so a combination such as backup_retain_days = 1 with backup_delete_lock_days = 90 passes both validations and passes terraform plan, then fails at apply with an API error. For a module whose entire purpose is backup configuration, discovering an invalid retention policy only at apply time is a poor failure mode - it happens after the pipeline has already started mutating state.",
+      "remediation": "Add a lifecycle precondition on the resource (works from Terraform 1.2, and the example already requires >= 1.5.0) so the invalid combination is caught during plan. Separately, consider whether backup_retain_days should permit 0, which the API treats as retain-indefinitely but the current validation forbids.",
+      "fixable": true,
+      "fix": "  lifecycle {\n    precondition {\n      condition     = var.backup_retain_days >= var.backup_delete_lock_days\n      error_message = \"var.backup_retain_days must be greater than or equal to var.backup_delete_lock_days\"\n    }\n  }"
+    },
+    {
+      "id": "HOLDEN_BP_004",
+      "status": "fixed",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "maintainability",
+      "severity": "LOW",
+      "confidence": "medium",
+      "title": "kms_key_name marked sensitive though a KMS key resource name is not a secret",
+      "file": "variables.tf",
+      "line": 35,
+      "resource": "variable.kms_key_name",
+      "explanation": "kms_key_name carries a resource path of the form projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>. That is an identifier, not key material - it appears in IAM bindings, audit logs and the GCP console, and knowing it grants nothing without the corresponding IAM role. Marking it sensitive redacts it from plan output, so reviewers cannot see which key a plan is about to bind, and Terraform's sensitivity propagation means anything derived from it must also be marked sensitive. The example already passes google_kms_crypto_key.gkebackup.id, a non-sensitive attribute, into it.",
+      "remediation": "Remove sensitive = true from the kms_key_name variable.",
+      "fixable": true,
+      "fix": "variable \"kms_key_name\" {\n  type        = string\n  description = \"Resource name of the Cloud KMS key used to encrypt backup data (CMEK)\"\n\n  validation {\n    condition     = length(trimspace(var.kms_key_name)) > 0\n    error_message = \"var.kms_key_name must be a non-empty string\"\n  }\n}"
+    },
+    {
+      "id": "HOLDEN_BP_005",
+      "status": "fixed",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "cost",
+      "severity": "INFO",
+      "confidence": "medium",
+      "title": "Backup plan exposes no labels variable for cost attribution",
+      "file": "google_gke_backup_backup_plan.main.tf",
+      "line": 1,
+      "resource": "google_gke_backup_backup_plan.main",
+      "explanation": "google_gke_backup_backup_plan supports a labels argument, but the module does not expose one. Callers get only whatever the provider's default_labels supplies, which is uniform across every resource that provider manages, so backup storage spend cannot be attributed per plan, per team or per environment in billing exports. This matters more than usual here because backup storage is a recurring per-GiB charge that grows with retention.",
+      "remediation": "Add an optional labels variable and pass it through to the resource.",
+      "fixable": true,
+      "fix": "variable \"labels\" {\n  type        = map(string)\n  description = \"Labels applied to the backup plan, merged with the provider's default_labels\"\n  default     = {}\n}\n\n# in google_gke_backup_backup_plan.main.tf:\n#   labels = var.labels"
+    },
+    {
+      "id": "HOLDEN_BP_006",
+      "status": "open",
+      "first_seen": "2026-09-09",
+      "last_seen": "2026-09-09",
+      "principle": "maintainability",
+      "severity": "INFO",
+      "confidence": "high",
+      "title": "The module root's own Terraform is excluded from holden's terraform scanning",
+      "file": ".holden.yaml",
+      "line": 5,
+      "resource": "scan_roots",
+      "explanation": "scan_roots declares path '.' with targets [gha] and only example/examplea with targets [terraform]. As a result holden scan . evaluates 94 checks - none of them Terraform policies against the module's own HCL. The module root is only covered indirectly, through whatever the example happens to exercise. Confirmed by scanning the root .tf files in isolation, which runs 99 checks that the configured scan never runs.",
+      "remediation": "Weigh adding terraform to the '.' root's targets. Note the tradeoff: a root-only scan reports HLD_TF_071 (reusable module must be referenced) because the caller is not in scope, and a recursive '.' root may double-report findings already covered by the example/examplea root. If the current split is a deliberate response to those, a comment in .holden.yaml recording why would stop this being re-litigated.",
+      "fixable": false
+    }
+  ],
+  "suggested_policies": [
+    {
+      "rationale": "A GKE backup plan with no backup_schedule.cron_schedule only ever produces manually triggered backups. The resource still applies cleanly and looks like working backup coverage in state and in the console, so the gap is silent until a restore is needed. This is a concrete resource-type-plus-attribute check that fires correctly on any Terraform declaring the resource, and holden currently has only one google_gke_backup_backup_plan policy (HLD_GCP_346, encryption), so nothing overlaps.",
+      "yaml": "id: HLD_GCP_XXX\nname: GKE backup plans should define a backup schedule\nprinciple: reliability\nseverity: LOW\nrationale: |\n  A backup plan without a backup_schedule.cron_schedule never takes an\n  automatic backup. Backups only exist when someone triggers them by hand,\n  so the plan gives the appearance of backup coverage without providing it,\n  and the gap is typically discovered only during a restore.\nremediation: |\n  Add a backup_schedule block with a cron expression:\n\n    backup_schedule {\n      cron_schedule = \"0 2 * * *\"\n      paused        = false\n    }\nresources:\n  google_gke_backup_backup_plan:\n    path: backup_schedule.cron_schedule\n    not_null: true\n"
+    },
+    {
+      "rationale": "Without retention_policy.backup_retain_days, backups created by the plan are retained indefinitely. Backup storage is billed per GiB per month and volume data accumulates on every scheduled run, so an unbounded plan is a compounding cost leak. Deterministic single-attribute check, no existing holden policy covers it.",
+      "yaml": "id: HLD_GCP_XXX\nname: GKE backup plans should set a backup retention period\nprinciple: cost\nseverity: LOW\nrationale: |\n  When retention_policy.backup_retain_days is unset, backups produced by the\n  plan are never expired. GKE Backup bills backup storage per GiB per month\n  and each scheduled run adds more, so an unbounded retention policy is a\n  cost leak that grows for as long as the plan runs.\nremediation: |\n  Set an explicit retention period:\n\n    retention_policy {\n      backup_retain_days = 30\n    }\nresources:\n  google_gke_backup_backup_plan:\n    path: retention_policy.backup_retain_days\n    not_null: true\n"
+    }
+  ]
+}
