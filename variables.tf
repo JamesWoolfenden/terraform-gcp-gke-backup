@@ -21,7 +21,7 @@ variable "location" {
 
 variable "cluster" {
   type        = string
-  description = "Relative name of the GKE cluster to back up, e.g. projects/<project>/locations/<location>/clusters/<name>"
+  description = "Relative name of the GKE cluster to back up, e.g. projects/PROJECT_ID/locations/LOCATION/clusters/CLUSTER_NAME"
 
   validation {
     condition     = can(regex("^projects/[^/]+/locations/[^/]+/clusters/[^/]+$", var.cluster))

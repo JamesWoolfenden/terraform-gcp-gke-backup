@@ -58,7 +58,7 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_backup_delete_lock_days"></a> [backup\_delete\_lock\_days](#input\_backup\_delete\_lock\_days) | Days a backup cannot be deleted for after creation | `number` | `7` | no |
 | <a name="input_backup_retain_days"></a> [backup\_retain\_days](#input\_backup\_retain\_days) | Days a backup is retained before it is deleted | `number` | `30` | no |
-| <a name="input_cluster"></a> [cluster](#input\_cluster) | Relative name of the GKE cluster to back up, e.g. projects/<project>/locations/<location>/clusters/<name> | `string` | n/a | yes |
+| <a name="input_cluster"></a> [cluster](#input\_cluster) | Relative name of the GKE cluster to back up, e.g. projects/PROJECT\_ID/locations/LOCATION/clusters/CLUSTER\_NAME | `string` | n/a | yes |
 | <a name="input_cron_schedule"></a> [cron\_schedule](#input\_cron\_schedule) | Cron expression controlling when backups are taken, in UTC | `string` | `"0 2 * * *"` | no |
 | <a name="input_description"></a> [description](#input\_description) | Description of the backup plan | `string` | `"Managed by Terraform"` | no |
 | <a name="input_include_secrets"></a> [include\_secrets](#input\_include\_secrets) | Whether Kubernetes Secret resources are included in backups | `bool` | `true` | no |
