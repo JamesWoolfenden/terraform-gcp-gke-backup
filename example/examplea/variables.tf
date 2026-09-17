@@ -1,6 +1,7 @@
 variable "cluster_name" {
   type        = string
   description = "Name of the existing GKE cluster to back up"
+  default     = "myFirstCluster"
 
   validation {
     condition     = length(trimspace(var.cluster_name)) > 0
