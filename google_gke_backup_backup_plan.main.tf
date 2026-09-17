@@ -30,6 +30,10 @@ resource "google_gke_backup_backup_plan" "main" {
   }
 
   lifecycle {
+    # A backup plan that can be destroyed by a plan change takes the backup
+    # schedule with it. Consumers needing an ephemeral plan must remove this.
+    prevent_destroy = true
+
     precondition {
       condition     = var.backup_retain_days >= var.backup_delete_lock_days
       error_message = "var.backup_retain_days must be greater than or equal to var.backup_delete_lock_days"
